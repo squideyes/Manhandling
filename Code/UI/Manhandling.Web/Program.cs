@@ -1,4 +1,3 @@
-using Manhandling.Data;
 using Manhandling.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -6,7 +5,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 
 // Data
-builder.AddNpgsqlDbContext<ManhandlingDbContext>("manhandlingdb");
+builder.AddNpgsqlDataSource("manhandlingdb");
 
 // Add services to the container.
 builder.Services.AddRazorComponents()

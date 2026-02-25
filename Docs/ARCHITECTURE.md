@@ -10,7 +10,7 @@
 | Web Frontend | Blazor Web App | InteractiveServer render mode (default template pages) |
 | Mobile | .NET MAUI Blazor Hybrid | Default template pages |
 | Orchestration | .NET Aspire (SDK 13.1.0) | Wires PostgreSQL, Api, Web, Workers |
-| Database | PostgreSQL + EF Core | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 |
+| Database | PostgreSQL + Dapper | `Dapper` 2.1.66, `Npgsql` 10.0.1, `Aspire.Npgsql` 13.1.1 |
 | DB Admin | pgAdmin (containerized) | Provisioned by Aspire AppHost |
 | Telemetry | OpenTelemetry | Configured via ServiceDefaults (logging, metrics, tracing) |
 
@@ -49,8 +49,8 @@ Manhandling/
 │   │   └── Manhandling.Common/            🔧 Empty Contracts/ and Helpers/ folders
 │   ├── Infrastructure/
 │   │   ├── Manhandling.Infrastructure/    🔧 Will hold external adapters (refs Application + Data)
-│   │   ├── Manhandling.Data/              ✅ EF Core DbContext, 19 entity configurations
-│   │   └── Manhandling.Migrations/        ✅ EF migrations, DatabaseInitializer (seed data)
+│   │   ├── Manhandling.Data/              🔧 Will hold Dapper repositories (Dapper + Npgsql packages)
+│   │   └── Manhandling.Migrations/        ✅ DbUp SQL migrations, DatabaseInitializer (seed data)
 │   ├── UI/
 │   │   ├── Manhandling.Api/               🔧 Startup + migrations only — no endpoints yet
 │   │   ├── Manhandling.Web/               🔧 Default Blazor template pages (Counter, Weather)
@@ -154,7 +154,7 @@ Implementation approach (MassTransit sagas, in-process orchestrator, or other) i
 
 ## Multi-Tenancy & Chapter Isolation
 
-> **Status:** The domain model encodes `OrganizationId` and `ChapterId` on all relevant entities. EF global query filters are **not yet configured** — they will need to be added to `ManhandlingDbContext` when the application layer is built.
+> **Status:** The domain model encodes `OrganizationId` and `ChapterId` on all relevant entities. Query-level filtering is **not yet implemented** — it will need to be enforced in Dapper repository methods when the application layer is built.
 
 A single centralized deployment will serve all organizations and all chapters. Isolation is designed at two levels:
 
@@ -163,7 +163,7 @@ A single centralized deployment will serve all organizations and all chapters. I
 | **Organization** | `OrganizationId` | Hard boundary — orgs never see each other's data |
 | **Chapter** | `ChapterId` | Soft boundary within an org — most queries filter by chapter |
 
-EF Core global query filters will enforce `OrganizationId` at the data layer so no query can accidentally cross org boundaries. Chapter-scoped queries will add a `ChapterId` filter on top.
+All Dapper queries will include an explicit `WHERE "OrganizationId" = @OrgId` clause at the data layer so no query can accidentally cross org boundaries. Chapter-scoped queries will add a `ChapterId` filter on top.
 
 **Cross-chapter campaigns** are the deliberate exception: an Org Admin creates a campaign that references multiple `ChapterId` values. Task Instances within a cross-chapter campaign are still routed to chapter-local volunteer pools — the cross-chapter layer is coordination, not data-mixing. Reporting aggregates across participating chapters while preserving per-chapter breakdowns.
 

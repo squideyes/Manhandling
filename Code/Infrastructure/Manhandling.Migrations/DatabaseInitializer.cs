@@ -1,14 +1,17 @@
-using Manhandling.Data;
+using System.Data;
+using System.Reflection;
+using Dapper;
+using DbUp;
 using Manhandling.Domain.Entities;
 using Manhandling.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Manhandling.Migrations;
 
 /// <summary>
-/// Applies pending EF Core migrations and seeds the database with test data.
+/// Applies pending DbUp SQL migrations and seeds the database with test data.
 /// Designed to run on every startup — idempotent (skips seeding if data already exists).
 /// </summary>
 public static class DatabaseInitializer
@@ -16,26 +19,41 @@ public static class DatabaseInitializer
     public static async Task InitializeAsync(IServiceProvider serviceProvider)
     {
         using var scope = serviceProvider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ManhandlingDbContext>();
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<ManhandlingDbContext>>();
+        var dataSource = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
+        var loggerFactory = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
+        var logger = loggerFactory.CreateLogger("DatabaseInitializer");
 
-        logger.LogInformation("Applying database migrations...");
-        await db.Database.MigrateAsync();
+        logger.LogInformation("Running database migrations (DbUp)...");
+        var connectionString = dataSource.ConnectionString;
+        var upgrader = DeployChanges.To
+            .PostgresqlDatabase(connectionString)
+            .WithScriptsEmbeddedInAssembly(Assembly.GetExecutingAssembly())
+            .WithTransactionPerScript()
+            .LogToConsole()
+            .Build();
+
+        var result = upgrader.PerformUpgrade();
+        if (!result.Successful)
+            throw new InvalidOperationException("Database migration failed.", result.Error);
+
         logger.LogInformation("Migrations applied.");
 
-        if (await db.Organizations.AnyAsync())
+        await using var connection = await dataSource.OpenConnectionAsync();
+        var orgCount = await connection.ExecuteScalarAsync<int>("""SELECT COUNT(1) FROM "Organizations" """);
+        if (orgCount > 0)
         {
             logger.LogInformation("Database already seeded — skipping.");
             return;
         }
 
         logger.LogInformation("Seeding database with test data...");
-        await SeedAsync(db);
+        await SeedAsync(connection);
         logger.LogInformation("Database seeded.");
     }
 
-    private static async Task SeedAsync(ManhandlingDbContext db)
+    private static async Task SeedAsync(NpgsqlConnection connection)
     {
+        await using var tx = await connection.BeginTransactionAsync();
         var now = DateTimeOffset.UtcNow;
 
         // ── Organization ──────────────────────────────────────────────────
@@ -46,13 +64,19 @@ public static class DatabaseInitializer
             Slug = "pauseai",
             CreatedAt = now
         };
-        db.Organizations.Add(org);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Organizations" ("Id","Name","Slug","CreatedAt")
+            VALUES (@Id, @Name, @Slug, @CreatedAt)
+            """, org, tx);
 
         // ── Chapters ──────────────────────────────────────────────────────
         var chapterUs = NewChapter(org, "PauseAI US", "us", "America/New_York", now);
         var chapterUk = NewChapter(org, "PauseAI UK", "uk", "Europe/London", now);
         var chapterGlobal = NewChapter(org, "PauseAI Global", "global", "Etc/UTC", now);
-        db.Chapters.AddRange(chapterUs, chapterUk, chapterGlobal);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Chapters" ("Id","OrganizationId","Name","Slug","TimeZone","CreatedAt")
+            VALUES (@Id, @OrganizationId, @Name, @Slug, @TimeZone, @CreatedAt)
+            """, new[] { chapterUs, chapterUk, chapterGlobal }, tx);
 
         // ── Users ─────────────────────────────────────────────────────────
         var admin = NewUser(org, chapterGlobal, "Alice Admin", "alice@pauseai.info", AppRole.OrgAdmin, now);
@@ -72,7 +96,10 @@ public static class DatabaseInitializer
             "[\"phone\",\"social-media\"]");
 
         var allUsers = new[] { admin, leadUs, leadUk, coordUs, captainUs, vol1, vol2, vol3, vol4, vol5 };
-        db.Users.AddRange(allUsers);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Users" ("Id","OrganizationId","HomeChapterId","DisplayName","Email","Role","SkillTags","CreatedAt")
+            VALUES (@Id, @OrganizationId, @HomeChapterId, @DisplayName, @Email, @Role, @SkillTags::jsonb, @CreatedAt)
+            """, allUsers, tx);
 
         // ── Linked Identities (Discord) ───────────────────────────────────
         var discordIds = allUsers.Select((u, i) => new LinkedIdentity
@@ -86,11 +113,15 @@ public static class DatabaseInitializer
             IsPrimary = true,
             LinkedAt = now,
             CreatedAt = now
-        });
-        db.LinkedIdentities.AddRange(discordIds);
+        }).ToArray();
+        await connection.ExecuteAsync("""
+            INSERT INTO "LinkedIdentities" ("Id","UserId","ProviderType","ExternalUserId","ExternalUsername","VerifiedEmail","IsPrimary","LinkedAt","CreatedAt")
+            VALUES (@Id, @UserId, @ProviderType, @ExternalUserId, @ExternalUsername, @VerifiedEmail, @IsPrimary, @LinkedAt, @CreatedAt)
+            """, discordIds, tx);
 
         // ── Identity Provider Mappings ─────────────────────────────────────
-        db.IdentityProviderMappings.AddRange(
+        var idpMappings = new[]
+        {
             new IdentityProviderMapping
             {
                 Id = Guid.CreateVersion7(), OrganizationId = org.Id, ProviderType = "Discord",
@@ -111,16 +142,27 @@ public static class DatabaseInitializer
                 ExternalIdentifier = "guild-pauseai-global", ChapterId = chapterGlobal.Id, IsActive = true,
                 CreatedAt = now
             }
-        );
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "IdentityProviderMappings" ("Id","OrganizationId","ProviderType","ExternalIdentifier","ChapterId","IsActive","RoleMappings","CreatedAt")
+            VALUES (@Id, @OrganizationId, @ProviderType, @ExternalIdentifier, @ChapterId, @IsActive, @RoleMappings::jsonb, @CreatedAt)
+            """, idpMappings, tx);
 
         // ── Availability Windows ──────────────────────────────────────────
-        AddAvailability(db, vol1, DayOfWeek.Tuesday, "18:00", "20:00", "America/New_York", now);
-        AddAvailability(db, vol1, DayOfWeek.Thursday, "18:00", "20:00", "America/New_York", now);
-        AddAvailability(db, vol2, DayOfWeek.Monday, "17:00", "19:00", "America/Chicago", now);
-        AddAvailability(db, vol2, DayOfWeek.Wednesday, "17:00", "19:00", "America/Chicago", now);
-        AddAvailability(db, vol3, DayOfWeek.Saturday, "10:00", "14:00", "America/Los_Angeles", now);
-        AddAvailability(db, vol4, DayOfWeek.Wednesday, "19:00", "21:00", "Europe/London", now);
-        AddAvailability(db, vol5, DayOfWeek.Friday, "18:00", "20:00", "Europe/London", now);
+        var availWindows = new[]
+        {
+            NewAvailability(vol1, DayOfWeek.Tuesday, "18:00", "20:00", "America/New_York", now),
+            NewAvailability(vol1, DayOfWeek.Thursday, "18:00", "20:00", "America/New_York", now),
+            NewAvailability(vol2, DayOfWeek.Monday, "17:00", "19:00", "America/Chicago", now),
+            NewAvailability(vol2, DayOfWeek.Wednesday, "17:00", "19:00", "America/Chicago", now),
+            NewAvailability(vol3, DayOfWeek.Saturday, "10:00", "14:00", "America/Los_Angeles", now),
+            NewAvailability(vol4, DayOfWeek.Wednesday, "19:00", "21:00", "Europe/London", now),
+            NewAvailability(vol5, DayOfWeek.Friday, "18:00", "20:00", "Europe/London", now)
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "AvailabilityWindows" ("Id","UserId","DayOfWeek","StartTime","EndTime","TimeZone","CreatedAt")
+            VALUES (@Id, @UserId, @DayOfWeek, @StartTime, @EndTime, @TimeZone, @CreatedAt)
+            """, availWindows, tx);
 
         // ── Reward Accounts ───────────────────────────────────────────────
         var rewardVol1 = NewRewardAccount(vol1, 250, 150, "[\"first-call\",\"5-tasks\"]", now);
@@ -128,10 +170,13 @@ public static class DatabaseInitializer
         var rewardVol3 = NewRewardAccount(vol3, 80, 80, "[]", now);
         var rewardVol4 = NewRewardAccount(vol4, 60, 60, "[]", now);
         var rewardVol5 = NewRewardAccount(vol5, 30, 30, "[]", now);
-        db.RewardAccounts.AddRange(rewardVol1, rewardVol2, rewardVol3, rewardVol4, rewardVol5);
+        await connection.ExecuteAsync("""
+            INSERT INTO "RewardAccounts" ("Id","UserId","TotalPoints","AvailablePoints","Badges","CreatedAt")
+            VALUES (@Id, @UserId, @TotalPoints, @AvailablePoints, @Badges::jsonb, @CreatedAt)
+            """, new[] { rewardVol1, rewardVol2, rewardVol3, rewardVol4, rewardVol5 }, tx);
 
         // ── Fulfillment Order (vol1 redeemed a sticker pack) ──────────────
-        db.FulfillmentOrders.Add(new FulfillmentOrder
+        var fulfillment = new FulfillmentOrder
         {
             Id = Guid.CreateVersion7(),
             RewardAccountId = rewardVol1.Id,
@@ -143,7 +188,11 @@ public static class DatabaseInitializer
             OrderedAt = now.AddDays(-10),
             ShippedAt = now.AddDays(-7),
             CreatedAt = now
-        });
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "FulfillmentOrders" ("Id","RewardAccountId","ItemDescription","PointsCost","Status","ShippingAddress","TrackingNumber","OrderedAt","ShippedAt","CreatedAt")
+            VALUES (@Id, @RewardAccountId, @ItemDescription, @PointsCost, @Status, @ShippingAddress, @TrackingNumber, @OrderedAt, @ShippedAt, @CreatedAt)
+            """, fulfillment, tx);
 
         // ── Targets ─────────────────────────────────────────────────────────
         var targetSenator = NewTarget(org, chapterUs, "Sen. Jane Smith", "U.S. Senator", "senator.smith@senate.gov",
@@ -152,17 +201,20 @@ public static class DatabaseInitializer
             "+1-202-555-0102", "200 Independence Ave SE, Washington, DC 20003", "IL-12", now);
         var targetUk = NewTarget(org, chapterUk, "MP Sarah Williams", "Member of Parliament", "s.williams@parliament.uk",
             "+44-20-7219-3000", "House of Commons, London SW1A 0AA", "Cambridge", now);
-        db.Targets.AddRange(targetSenator, targetRep, targetUk);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Targets" ("Id","OrganizationId","ChapterId","Name","Title","Email","Phone","Address","District","CreatedAt")
+            VALUES (@Id, @OrganizationId, @ChapterId, @Name, @Title, @Email, @Phone, @Address, @District, @CreatedAt)
+            """, new[] { targetSenator, targetRep, targetUk }, tx);
 
-        SeedCampaignsAndWorkflows(db, org, chapterUs, chapterUk, chapterGlobal,
+        await SeedCampaignsAndWorkflows(connection, tx, org, chapterUs, chapterUk, chapterGlobal,
             admin, leadUs, coordUs, captainUs, vol1, vol2, vol3, vol4, vol5,
             targetSenator, targetRep, targetUk, now);
 
-        await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
-    private static void SeedCampaignsAndWorkflows(
-        ManhandlingDbContext db,
+    private static async Task SeedCampaignsAndWorkflows(
+        NpgsqlConnection connection, NpgsqlTransaction tx,
         Organization org, Chapter chapterUs, Chapter chapterUk, Chapter chapterGlobal,
         User admin, User leadUs, User coordUs, User captainUs,
         User vol1, User vol2, User vol3, User vol4, User vol5,
@@ -196,17 +248,26 @@ public static class DatabaseInitializer
             Status = CampaignStatus.Active, IsCrossChapter = true,
             StartsAt = now.AddDays(-3), EndsAt = now.AddDays(4), CreatedAt = now
         };
-        db.Campaigns.AddRange(campaignUs, campaignUk, campaignGlobal);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Campaigns" ("Id","OrganizationId","ChapterId","Name","Description","Status","IsCrossChapter","StartsAt","EndsAt","CreatedAt")
+            VALUES (@Id, @OrganizationId, @ChapterId, @Name, @Description, @Status, @IsCrossChapter, @StartsAt, @EndsAt, @CreatedAt)
+            """, new[] { campaignUs, campaignUk, campaignGlobal }, tx);
 
         // ── Campaign Targets ──────────────────────────────────────────────
-        db.CampaignTargets.AddRange(
+        var campaignTargets = new[]
+        {
             new CampaignTarget { Id = Guid.CreateVersion7(), CampaignId = campaignUs.Id, TargetId = targetSenator.Id, CreatedAt = now },
             new CampaignTarget { Id = Guid.CreateVersion7(), CampaignId = campaignUs.Id, TargetId = targetRep.Id, CreatedAt = now },
             new CampaignTarget { Id = Guid.CreateVersion7(), CampaignId = campaignUk.Id, TargetId = targetUk.Id, CreatedAt = now }
-        );
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "CampaignTargets" ("Id","CampaignId","TargetId","CreatedAt")
+            VALUES (@Id, @CampaignId, @TargetId, @CreatedAt)
+            """, campaignTargets, tx);
 
         // ── Campaign Participants ─────────────────────────────────────────
-        db.CampaignParticipants.AddRange(
+        var campaignParticipants = new[]
+        {
             new CampaignParticipant { Id = Guid.CreateVersion7(), CampaignId = campaignUs.Id, UserId = vol1.Id, EnrolledAt = now.AddDays(-12), CreatedAt = now },
             new CampaignParticipant { Id = Guid.CreateVersion7(), CampaignId = campaignUs.Id, UserId = vol2.Id, EnrolledAt = now.AddDays(-11), CreatedAt = now },
             new CampaignParticipant { Id = Guid.CreateVersion7(), CampaignId = campaignUs.Id, UserId = vol3.Id, EnrolledAt = now.AddDays(-10), CreatedAt = now },
@@ -214,7 +275,11 @@ public static class DatabaseInitializer
             new CampaignParticipant { Id = Guid.CreateVersion7(), CampaignId = campaignUk.Id, UserId = vol5.Id, EnrolledAt = now.AddDays(-1), CreatedAt = now },
             new CampaignParticipant { Id = Guid.CreateVersion7(), CampaignId = campaignGlobal.Id, UserId = vol1.Id, EnrolledAt = now.AddDays(-3), CreatedAt = now },
             new CampaignParticipant { Id = Guid.CreateVersion7(), CampaignId = campaignGlobal.Id, UserId = vol4.Id, EnrolledAt = now.AddDays(-3), CreatedAt = now }
-        );
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "CampaignParticipants" ("Id","CampaignId","UserId","EnrolledAt","CreatedAt")
+            VALUES (@Id, @CampaignId, @UserId, @EnrolledAt, @CreatedAt)
+            """, campaignParticipants, tx);
 
         // ── Playbook: Congressional Full Court Press ──────────────────────
         var playbookUs = new Playbook
@@ -224,7 +289,10 @@ public static class DatabaseInitializer
             Description = "5-step outreach sequence: email → call → mail → meeting → social",
             CreatedAt = now
         };
-        db.Playbooks.Add(playbookUs);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Playbooks" ("Id","CampaignId","Name","Description","CreatedAt")
+            VALUES (@Id, @CampaignId, @Name, @Description, @CreatedAt)
+            """, playbookUs, tx);
 
         var step1 = NewStep(playbookUs, "Email the office", 1, null, 15, 10,
             "Send a personalized email to the staffer covering AI safety concerns.",
@@ -241,7 +309,10 @@ public static class DatabaseInitializer
         var step5 = NewStep(playbookUs, "Post-visit social share", 4, step4, 5, 10,
             "Share a social media post about the visit (no confidential details).",
             "Tag @PauseAI. Use the suggested hashtags.", now);
-        db.PlaybookSteps.AddRange(step1, step2, step3, step4, step5);
+        await connection.ExecuteAsync("""
+            INSERT INTO "PlaybookSteps" ("Id","PlaybookId","Name","Description","Instructions","SortOrder","DependsOnStepId","EstimatedMinutes","PointsValue","CreatedAt")
+            VALUES (@Id, @PlaybookId, @Name, @Description, @Instructions, @SortOrder, @DependsOnStepId, @EstimatedMinutes, @PointsValue, @CreatedAt)
+            """, new[] { step1, step2, step3, step4, step5 }, tx);
 
         // ── Playbook: UK Letter Writing ───────────────────────────────────
         var playbookUk = new Playbook
@@ -251,7 +322,10 @@ public static class DatabaseInitializer
             Description = "Write and mail a letter to your local MP.",
             CreatedAt = now
         };
-        db.Playbooks.Add(playbookUk);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Playbooks" ("Id","CampaignId","Name","Description","CreatedAt")
+            VALUES (@Id, @CampaignId, @Name, @Description, @CreatedAt)
+            """, playbookUk, tx);
 
         var ukStep1 = NewStep(playbookUk, "Draft letter", 1, null, 30, 20,
             "Write a personalized letter to your MP about AI safety.",
@@ -259,7 +333,10 @@ public static class DatabaseInitializer
         var ukStep2 = NewStep(playbookUk, "Mail letter", 2, ukStep1, 10, 15,
             "Print and mail the letter to the MP's constituency office.",
             "Use recorded delivery if possible.", now);
-        db.PlaybookSteps.AddRange(ukStep1, ukStep2);
+        await connection.ExecuteAsync("""
+            INSERT INTO "PlaybookSteps" ("Id","PlaybookId","Name","Description","Instructions","SortOrder","DependsOnStepId","EstimatedMinutes","PointsValue","CreatedAt")
+            VALUES (@Id, @PlaybookId, @Name, @Description, @Instructions, @SortOrder, @DependsOnStepId, @EstimatedMinutes, @PointsValue, @CreatedAt)
+            """, new[] { ukStep1, ukStep2 }, tx);
 
         // ── Task Instances (US campaign — various states) ─────────────────
         var task1a = NewTask(campaignUs, step1, targetSenator, vol1, TaskInstanceStatus.Completed, now.AddDays(-10), now.AddDays(-9), "self-reported", now);
@@ -267,10 +344,14 @@ public static class DatabaseInitializer
         var task2a = NewTask(campaignUs, step2, targetSenator, vol1, TaskInstanceStatus.InProgress, now.AddDays(-7), now.AddDays(-6), null, now);
         var task3a = NewTask(campaignUs, step3, targetSenator, null, TaskInstanceStatus.Pending, null, null, null, now);
         var task3b = NewTask(campaignUs, step3, targetRep, vol3, TaskInstanceStatus.Assigned, now.AddDays(-5), null, null, now);
-        db.TaskInstances.AddRange(task1a, task1b, task2a, task3a, task3b);
+        await connection.ExecuteAsync("""
+            INSERT INTO "TaskInstances" ("Id","CampaignId","PlaybookStepId","TargetId","AssignedToUserId","Status","AssignedAt","StartedAt","CompletedAt","CompletionMethod","CompletionArtifacts","CreatedAt")
+            VALUES (@Id, @CampaignId, @PlaybookStepId, @TargetId, @AssignedToUserId, @Status, @AssignedAt, @StartedAt, @CompletedAt, @CompletionMethod, @CompletionArtifacts::jsonb, @CreatedAt)
+            """, new[] { task1a, task1b, task2a, task3a, task3b }, tx);
 
         // ── Engagement Records ────────────────────────────────────────────
-        db.EngagementRecords.AddRange(
+        var engagementRecords = new[]
+        {
             new EngagementRecord
             {
                 Id = Guid.CreateVersion7(), TargetId = targetSenator.Id, CampaignId = campaignUs.Id,
@@ -287,7 +368,11 @@ public static class DatabaseInitializer
                 Outcome = "Aide expressed interest, requested briefing packet",
                 ContactedAt = now.AddDays(-6), CreatedAt = now
             }
-        );
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "EngagementRecords" ("Id","TargetId","CampaignId","TaskInstanceId","UserId","ContactMethod","Summary","Outcome","ContactedAt","CreatedAt")
+            VALUES (@Id, @TargetId, @CampaignId, @TaskInstanceId, @UserId, @ContactMethod, @Summary, @Outcome, @ContactedAt, @CreatedAt)
+            """, engagementRecords, tx);
 
         // ── Sessions ────────────────────────────────────────────────────────
         var sessionPhoneBank = new Session
@@ -320,27 +405,40 @@ public static class DatabaseInitializer
             ScheduledEnd = now.AddDays(7).Date.AddHours(18),
             MeetingProvider = "Twilio", CreatedAt = now
         };
-        db.Sessions.AddRange(sessionPhoneBank, sessionLetterWriting, sessionTraining);
+        await connection.ExecuteAsync("""
+            INSERT INTO "Sessions" ("Id","OrganizationId","ChapterId","CampaignId","HostUserId","Title","Description","ScheduledStart","ScheduledEnd","MeetingProvider","MeetingProviderMetadata","Notes","CreatedAt")
+            VALUES (@Id, @OrganizationId, @ChapterId, @CampaignId, @HostUserId, @Title, @Description, @ScheduledStart, @ScheduledEnd, @MeetingProvider, @MeetingProviderMetadata::jsonb, @Notes, @CreatedAt)
+            """, new[] { sessionPhoneBank, sessionLetterWriting, sessionTraining }, tx);
 
         // ── Session Participants ────────────────────────────────────────────
-        db.SessionParticipants.AddRange(
+        var sessionParticipants = new[]
+        {
             // Past letter-writing session — vol1 and vol3 attended
             new SessionParticipant { Id = Guid.CreateVersion7(), SessionId = sessionLetterWriting.Id, UserId = vol1.Id, JoinedAt = now.AddDays(-5).Date.AddHours(14).AddMinutes(2), LeftAt = now.AddDays(-5).Date.AddHours(15).AddMinutes(50), CreatedAt = now },
             new SessionParticipant { Id = Guid.CreateVersion7(), SessionId = sessionLetterWriting.Id, UserId = vol3.Id, JoinedAt = now.AddDays(-5).Date.AddHours(14).AddMinutes(5), LeftAt = now.AddDays(-5).Date.AddHours(16), CreatedAt = now },
             // Upcoming phone bank — vol1 and vol2 registered
             new SessionParticipant { Id = Guid.CreateVersion7(), SessionId = sessionPhoneBank.Id, UserId = vol1.Id, CreatedAt = now },
             new SessionParticipant { Id = Guid.CreateVersion7(), SessionId = sessionPhoneBank.Id, UserId = vol2.Id, CreatedAt = now }
-        );
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "SessionParticipants" ("Id","SessionId","UserId","JoinedAt","LeftAt","CreatedAt")
+            VALUES (@Id, @SessionId, @UserId, @JoinedAt, @LeftAt, @CreatedAt)
+            """, sessionParticipants, tx);
 
         // ── Audit Log Entries ───────────────────────────────────────────────
-        db.AuditLogEntries.AddRange(
+        var auditLogEntries = new[]
+        {
             new AuditLogEntry { Id = Guid.CreateVersion7(), OrganizationId = org.Id, UserId = admin.Id, EntityType = "Campaign", EntityId = campaignUs.Id, Action = "Created", Payload = "{\"name\":\"Congressional AI Safety Push — Illinois\"}", Timestamp = now.AddDays(-14), CreatedAt = now },
             new AuditLogEntry { Id = Guid.CreateVersion7(), OrganizationId = org.Id, ChapterId = chapterUs.Id, UserId = leadUs.Id, EntityType = "User", EntityId = vol1.Id, Action = "RoleChanged", Payload = "{\"from\":\"Volunteer\",\"to\":\"Volunteer\",\"note\":\"confirmed enrollment\"}", Timestamp = now.AddDays(-12), CreatedAt = now },
             new AuditLogEntry { Id = Guid.CreateVersion7(), OrganizationId = org.Id, ChapterId = chapterUs.Id, UserId = vol1.Id, EntityType = "TaskInstance", EntityId = task1a.Id, Action = "Completed", Payload = "{\"step\":\"Email the office\",\"target\":\"Sen. Jane Smith\"}", Timestamp = now.AddDays(-9), CreatedAt = now },
             new AuditLogEntry { Id = Guid.CreateVersion7(), OrganizationId = org.Id, ChapterId = chapterUs.Id, UserId = vol1.Id, EntityType = "EngagementRecord", EntityId = Guid.CreateVersion7(), Action = "Created", Payload = "{\"method\":\"Phone\",\"target\":\"Sen. Jane Smith\"}", Timestamp = now.AddDays(-6), CreatedAt = now },
             new AuditLogEntry { Id = Guid.CreateVersion7(), OrganizationId = org.Id, UserId = admin.Id, EntityType = "Campaign", EntityId = campaignGlobal.Id, Action = "Created", Payload = "{\"name\":\"Global AI Safety Awareness Week\",\"crossChapter\":true}", Timestamp = now.AddDays(-3), CreatedAt = now },
             new AuditLogEntry { Id = Guid.CreateVersion7(), OrganizationId = org.Id, UserId = admin.Id, EntityType = "Session", EntityId = sessionTraining.Id, Action = "Scheduled", Payload = "{\"title\":\"New Volunteer Onboarding\"}", Timestamp = now, CreatedAt = now }
-        );
+        };
+        await connection.ExecuteAsync("""
+            INSERT INTO "AuditLogEntries" ("Id","OrganizationId","ChapterId","UserId","EntityType","EntityId","Action","Payload","Timestamp","CreatedAt")
+            VALUES (@Id, @OrganizationId, @ChapterId, @UserId, @EntityType, @EntityId, @Action, @Payload::jsonb, @Timestamp, @CreatedAt)
+            """, auditLogEntries, tx);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -398,14 +496,11 @@ public static class DatabaseInitializer
         Badges = badges, CreatedAt = now
     };
 
-    private static void AddAvailability(ManhandlingDbContext db, User user,
-        DayOfWeek day, string start, string end, string tz, DateTimeOffset now)
+    private static AvailabilityWindow NewAvailability(User user,
+        DayOfWeek day, string start, string end, string tz, DateTimeOffset now) => new()
     {
-        db.AvailabilityWindows.Add(new AvailabilityWindow
-        {
-            Id = Guid.CreateVersion7(), UserId = user.Id,
-            DayOfWeek = day, StartTime = TimeOnly.Parse(start), EndTime = TimeOnly.Parse(end),
-            TimeZone = tz, CreatedAt = now
-        });
-    }
+        Id = Guid.CreateVersion7(), UserId = user.Id,
+        DayOfWeek = day, StartTime = TimeOnly.Parse(start), EndTime = TimeOnly.Parse(end),
+        TimeZone = tz, CreatedAt = now
+    };
 }

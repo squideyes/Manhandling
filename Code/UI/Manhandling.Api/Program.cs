@@ -1,17 +1,11 @@
-using Manhandling.Data;
 using Manhandling.Migrations;
-using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 
-// Data — tell EF Core that migrations live in the Migrations project, not the Data project
-builder.AddNpgsqlDbContext<ManhandlingDbContext>("manhandlingdb",
-    configureDbContextOptions: options =>
-    {
-        options.UseNpgsql(npgsql => npgsql.MigrationsAssembly("Manhandling.Migrations"));
-    });
+// Data
+builder.AddNpgsqlDataSource("manhandlingdb");
 
 // Add services to the container.
 

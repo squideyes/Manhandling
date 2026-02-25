@@ -1,4 +1,3 @@
-using Manhandling.Data;
 using Manhandling.Workers;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -6,7 +5,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.AddServiceDefaults();
 
 // Data
-builder.AddNpgsqlDbContext<ManhandlingDbContext>("manhandlingdb");
+builder.AddNpgsqlDataSource("manhandlingdb");
 
 builder.Services.AddHostedService<Worker>();
 

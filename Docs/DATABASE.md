@@ -1,6 +1,6 @@
 # Database
 
-> PostgreSQL · EF Core 10 · Aspire-managed (ephemeral dev containers)
+> PostgreSQL · Dapper · DbUp · Aspire-managed (ephemeral dev containers)
 
 ---
 
@@ -402,57 +402,41 @@ Code/Core/Manhandling.Domain/
 
 ```
 Code/Infrastructure/Manhandling.Data/
-├── ManhandlingDbContext.cs     # DbContext with 19 DbSet<T> properties
-└── Configurations/            # One IEntityTypeConfiguration<T> per entity
-    ├── OrganizationConfiguration.cs
-    ├── ChapterConfiguration.cs
-    ├── UserConfiguration.cs
-    ├── ...                    # (19 configuration files total)
-    └── AuditLogEntryConfiguration.cs
+└── (empty — will hold Dapper repositories; Dapper + Npgsql packages installed)
 ```
 
 ### Migrations
 
 ```
 Code/Infrastructure/Manhandling.Migrations/
-├── DesignTimeDbContextFactory.cs   # IDesignTimeDbContextFactory<ManhandlingDbContext>
-├── DatabaseInitializer.cs          # Applies migrations + seeds rich test data on startup
-└── Migrations/                     # Auto-generated EF migration files
+├── DatabaseInitializer.cs     # Runs DbUp migrations + seeds rich test data on startup
+└── Scripts/
+    └── 001_Initial.sql        # Complete schema DDL (all tables, constraints, indexes)
 ```
 
-`DatabaseInitializer.InitializeAsync()` is called from `Manhandling.Api/Program.cs` at startup. It applies pending migrations and seeds a full set of test data (organization, chapters, users, campaigns, playbooks, tasks, engagement records, sessions, etc.) for development.
+`DatabaseInitializer.InitializeAsync()` is called from `Manhandling.Api/Program.cs` at startup. It runs DbUp to apply any pending SQL migration scripts, then seeds a full set of test data (organization, chapters, users, campaigns, playbooks, tasks, engagement records, sessions, etc.) using Dapper.
 
 ---
 
 ## Working with Migrations
 
-Migrations live in `Manhandling.Migrations` and target the `ManhandlingDbContext` in `Manhandling.Data`.
+Migrations are plain SQL scripts in `Code/Infrastructure/Manhandling.Migrations/Scripts/`, embedded in the assembly at build time. [DbUp](https://dbup.readthedocs.io/) tracks which scripts have been applied via a `schemaversions` table.
 
-### Create a migration
+### Create a new migration
 
-```bash
-dotnet ef migrations add <MigrationName> \
-  --project Code/Infrastructure/Manhandling.Migrations \
-  --startup-project Code/Infrastructure/Manhandling.Migrations
-```
-
-### Apply migrations (standalone)
-
-```bash
-# Set the connection string (or rely on the default localhost fallback)
-export MANHANDLING_CONNSTR="Host=localhost;Port=5432;Database=manhandling;Username=postgres;Password=postgres"
-
-dotnet ef database update \
-  --project Code/Infrastructure/Manhandling.Migrations \
-  --startup-project Code/Infrastructure/Manhandling.Migrations
-```
+1. Add a new `.sql` file in the `Scripts/` folder with a sequential prefix:
+   ```
+   Scripts/002_AddSomeTable.sql
+   ```
+2. Write standard PostgreSQL DDL in the file.
+3. The file is automatically included via `<EmbeddedResource Include="Scripts\*.sql" />` in the csproj.
+4. DbUp will pick it up on the next startup and apply it.
 
 ### Connection string resolution
 
 | Context | Source |
 |---|---|
-| **Aspire (runtime)** | Injected by Aspire via `builder.AddNpgsqlDbContext<ManhandlingDbContext>("manhandlingdb")` |
-| **EF Core tooling (design-time)** | `MANHANDLING_CONNSTR` env var → fallback `Host=localhost;Port=5432;Database=manhandling;Username=postgres;Password=postgres` |
+| **Aspire (runtime)** | Injected by Aspire via `builder.AddNpgsqlDataSource("manhandlingdb")` |
 
 ---
 
@@ -471,7 +455,7 @@ var manhandlingDb = postgres.AddDatabase("manhandlingdb");
 The database is injected into **Api**, **Web**, and **Workers** via Aspire's service wiring:
 
 ```csharp
-builder.AddNpgsqlDbContext<ManhandlingDbContext>("manhandlingdb");
+builder.AddNpgsqlDataSource("manhandlingdb");
 ```
 
 ### pgAdmin
