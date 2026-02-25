@@ -4,6 +4,7 @@ using Dapper;
 using DbUp;
 using Manhandling.Domain.Entities;
 using Manhandling.Domain.Enums;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -16,15 +17,31 @@ namespace Manhandling.Migrations;
 /// </summary>
 public static class DatabaseInitializer
 {
+    /// <summary>Teaches Dapper how to handle TimeOnly ↔ PostgreSQL time.</summary>
+    private sealed class TimeOnlyTypeHandler : SqlMapper.TypeHandler<TimeOnly>
+    {
+        public override TimeOnly Parse(object value) => TimeOnly.FromTimeSpan((TimeSpan)value);
+        public override void SetValue(IDbDataParameter parameter, TimeOnly value)
+        {
+            parameter.Value = value.ToTimeSpan();
+            parameter.DbType = DbType.Time;
+        }
+    }
+
     public static async Task InitializeAsync(IServiceProvider serviceProvider)
     {
+        SqlMapper.AddTypeHandler(new TimeOnlyTypeHandler());
         using var scope = serviceProvider.CreateScope();
         var dataSource = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
         var loggerFactory = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
         var logger = loggerFactory.CreateLogger("DatabaseInitializer");
 
         logger.LogInformation("Running database migrations (DbUp)...");
-        var connectionString = dataSource.ConnectionString;
+        // NpgsqlDataSource.ConnectionString strips the password for security.
+        // Get the raw connection string from configuration so DbUp can connect.
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var connectionString = configuration.GetConnectionString("manhandlingdb")
+            ?? throw new InvalidOperationException("Connection string 'manhandlingdb' not found.");
         var upgrader = DeployChanges.To
             .PostgresqlDatabase(connectionString)
             .WithScriptsEmbeddedInAssembly(Assembly.GetExecutingAssembly())
