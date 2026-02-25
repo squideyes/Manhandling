@@ -1,0 +1,43 @@
+<Solution>
+  <Folder Name="/Docs/">
+    <File Path="README.md" />
+    <File Path="LICENSE.md" />
+    <File Path="Docs/ARCHITECTURE.md" />
+    <File Path="Docs/CONTRIBUTING.md" />
+    <File Path="Docs/DATABASE.md" />
+    <File Path="Docs/DISCORD_IDP.md" />
+    <File Path="Docs/TWILIO.md" />
+    <File Path="Docs/VISION.md" />
+  </Folder>
+  <Folder Name="/Code/Aspire/">
+    <Project Path="Code/Aspire/Manhandling.AppHost/Manhandling.AppHost.csproj" />
+    <Project Path="Code/Aspire/Manhandling.ServiceDefaults/Manhandling.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/Code/Core/">
+    <Project Path="Code/Core/Manhandling.Domain/Manhandling.Domain.csproj" />
+    <Project Path="Code/Core/Manhandling.Application/Manhandling.Application.csproj" />
+    <Project Path="Code/Core/Manhandling.Common/Manhandling.Common.csproj" />
+  </Folder>
+  <Folder Name="/Code/Features/">
+    <Project Path="Code/Features/Manhandling.Tasks/Manhandling.Tasks.csproj" />
+    <Project Path="Code/Features/Manhandling.Rewards/Manhandling.Rewards.csproj" />
+  </Folder>
+  <Folder Name="/Code/Infrastructure/">
+    <Project Path="Code/Infrastructure/Manhandling.Infrastructure/Manhandling.Infrastructure.csproj" />
+    <Project Path="Code/Infrastructure/Manhandling.Data/Manhandling.Data.csproj" />
+    <Project Path="Code/Infrastructure/Manhandling.Migrations/Manhandling.Migrations.csproj" />
+  </Folder>
+  <Folder Name="/Code/UI/">
+    <Project Path="Code/UI/Manhandling.Api/Manhandling.Api.csproj" />
+    <Project Path="Code/UI/Manhandling.Web/Manhandling.Web.csproj" />
+    <Project Path="Code/UI/Manhandling.Mobile/Manhandling.Mobile.csproj" />
+  </Folder>
+  <Folder Name="/Code/Workers/">
+    <Project Path="Code/Workers/Manhandling.Workers/Manhandling.Workers.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/Manhandling.E2ETests/Manhandling.E2ETests.csproj" />
+    <Project Path="Tests/Manhandling.IntegrationTests/Manhandling.IntegrationTests.csproj" />
+    <Project Path="Tests/Manhandling.UnitTests/Manhandling.UnitTests.csproj" />
+  </Folder>
+</Solution>

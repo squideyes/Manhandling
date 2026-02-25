@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Manhandling.Application\Manhandling.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Manhandling.Infrastructure\Manhandling.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Aspire\Manhandling.ServiceDefaults\Manhandling.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\Core\Manhandling.Common\Manhandling.Common.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Manhandling.Data\Manhandling.Data.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Manhandling.Migrations\Manhandling.Migrations.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.1.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

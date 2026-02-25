@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Manhandling.Application\Manhandling.Application.csproj" />
+    <ProjectReference Include="..\..\Core\Manhandling.Domain\Manhandling.Domain.csproj" />
+    <ProjectReference Include="..\Manhandling.Data\Manhandling.Data.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

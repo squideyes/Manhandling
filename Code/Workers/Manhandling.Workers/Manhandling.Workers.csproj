@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-Manhandling.Workers-f217430b-469f-46c4-8b98-cb79b7f0004b</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.1.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Manhandling.Application\Manhandling.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Manhandling.Infrastructure\Manhandling.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Aspire\Manhandling.ServiceDefaults\Manhandling.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Manhandling.Data\Manhandling.Data.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,21 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.1.0">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>08a992f2-7f11-42b6-90ad-6ecdac520141</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\UI\Manhandling.Api\Manhandling.Api.csproj" />
+    <ProjectReference Include="..\..\UI\Manhandling.Web\Manhandling.Web.csproj" />
+    <ProjectReference Include="..\..\Workers\Manhandling.Workers\Manhandling.Workers.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.1.1" />
+  </ItemGroup>
+
+</Project>
