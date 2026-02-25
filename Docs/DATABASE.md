@@ -415,8 +415,12 @@ Code/Infrastructure/Manhandling.Data/
 
 ```
 Code/Infrastructure/Manhandling.Migrations/
-└── DesignTimeDbContextFactory.cs   # IDesignTimeDbContextFactory<ManhandlingDbContext>
+├── DesignTimeDbContextFactory.cs   # IDesignTimeDbContextFactory<ManhandlingDbContext>
+├── DatabaseInitializer.cs          # Applies migrations + seeds rich test data on startup
+└── Migrations/                     # Auto-generated EF migration files
 ```
+
+`DatabaseInitializer.InitializeAsync()` is called from `Manhandling.Api/Program.cs` at startup. It applies pending migrations and seeds a full set of test data (organization, chapters, users, campaigns, playbooks, tasks, engagement records, sessions, etc.) for development.
 
 ---
 

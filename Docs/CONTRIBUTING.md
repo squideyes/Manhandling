@@ -21,7 +21,7 @@ Thanks for your interest in contributing! Manhandling is an open-source civic vo
    ```
 5. **Run the app** via Aspire:
    ```bash
-   dotnet run --project Code/Manhandling.AppHost
+   dotnet run --project Code/Aspire/Manhandling.AppHost
    ```
 
 ---
@@ -65,7 +65,7 @@ Examples: `feature/playbook-builder`, `fix/task-assignment-race-condition`, `doc
   feat: add volunteer availability calendar component
 
   - Added weekly availability grid to volunteer profile
-  - Wired up to Application layer via MediatR command
+  - Wired up to Application layer command handler
   - Closes #42
   ```
 - Follow the [Conventional Commits](https://www.conventionalcommits.org/) format when possible: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
@@ -119,7 +119,7 @@ Once approved, a maintainer will merge your PR. We use **squash merges** to keep
 - **C# conventions** — follow standard .NET naming and formatting. Use `dotnet format` if in doubt.
 - **Nullable reference types** are enabled project-wide. Don't suppress warnings without a comment explaining why.
 - **Clean Architecture boundaries** — Domain has no dependencies. Application depends only on Domain. Infrastructure implements Application interfaces. Don't shortcut the layers.
-- **Interfaces for external services** — any new external integration must be behind an interface (see `IMeetingProvider`, `IEmailProvider`, etc. in the README).
+- **Interfaces for external services** — any new external integration must be behind an interface defined in the Application layer.
 - **No business logic in controllers or endpoints** — API endpoints should delegate to Application layer commands/queries.
 
 ---
@@ -129,7 +129,7 @@ Once approved, a maintainer will merge your PR. We use **squash merges** to keep
 - **Bug fixes** with a regression test
 - **Tests** for untested code paths
 - **Documentation** improvements — typo fixes, clearer explanations, new guides in `Docs/`
-- **New task types** following the existing task framework in `Manhandling.Tasks`
+- **New task types** in `Manhandling.Tasks` (feature project — scaffolded, ready for implementation)
 - **Accessibility improvements** to the Blazor frontend
 - **Performance improvements** with before/after benchmarks
 

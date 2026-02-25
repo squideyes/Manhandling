@@ -2,57 +2,68 @@
 
 ## Tech Stack
 
-| Layer | Technology | Why |
+### Implemented
+
+| Layer | Technology | Notes |
 |---|---|---|
-| Language | C# 14 | Modern features, records, discriminated unions |
-| Runtime | .NET 10 | LTS, performance, minimal APIs |
-| Web Frontend | Blazor Web App (.NET 10) | Server + Auto interactive render modes, real-time updates via SignalR |
-| Mobile | .NET MAUI Blazor Hybrid | Native iOS/Android/Windows shell, shared Blazor UI components |
-| Orchestration | .NET Aspire | Wires services together; built-in telemetry |
-| Database | PostgreSQL + EF Core | Relational integrity for complex workflow state |
-| DB Admin | pgAdmin (containerized) | Standard tooling |
-| Cache | Redis | Rate limiting, session state, presence, reward counters |
-| Message Bus | RabbitMQ via MassTransit | Workflow sagas, notification fanout, fulfillment events |
-| Meetings (Video) | Twilio Programmable Video | IMeetingProvider interface. See [Twilio Integration](TWILIO.md) |
-| Meetings (Voice) | Twilio Programmable Voice | IConferenceProvider interface. Phone banks, outbound dialing |
-| Email | SendGrid (swappable) | IEmailProvider interface |
-| SMS | Twilio (swappable) | ISmsProvider interface |
-| Fulfillment | Printful API (swappable) | IFulfillmentProvider interface |
-| Storage | DigitalOcean Spaces (S3-compatible) | Artifacts, exports, generated PDFs |
-| Hosting | DigitalOcean App Platform + Managed DBs | Managed, scalable, cost-predictable |
-| CI/CD | GitHub Actions → DOCR → App Platform | Standard deploy pipeline |
+| Language | C# / .NET 10 | `net10.0` target across all projects |
+| Web Frontend | Blazor Web App | InteractiveServer render mode (default template pages) |
+| Mobile | .NET MAUI Blazor Hybrid | Default template pages |
+| Orchestration | .NET Aspire (SDK 13.1.0) | Wires PostgreSQL, Api, Web, Workers |
+| Database | PostgreSQL + EF Core | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 |
+| DB Admin | pgAdmin (containerized) | Provisioned by Aspire AppHost |
+| Telemetry | OpenTelemetry | Configured via ServiceDefaults (logging, metrics, tracing) |
+
+### Planned (not yet installed or implemented)
+
+| Layer | Technology | Design Doc |
+|---|---|---|
+| Cache | Redis | — |
+| Message Bus | RabbitMQ via MassTransit | — |
+| Meetings (Video) | Twilio Programmable Video | [Twilio Integration](TWILIO.md) |
+| Meetings (Voice) | Twilio Programmable Voice | [Twilio Integration](TWILIO.md) |
+| Email | SendGrid (swappable) | — |
+| SMS | Twilio (swappable) | — |
+| Fulfillment | Printful API (swappable) | — |
+| Storage | DigitalOcean Spaces (S3-compatible) | — |
+| Identity | Discord OAuth (primary) | [Discord IdP](DISCORD_IDP.md) |
+| Hosting | DigitalOcean App Platform + Managed DBs | — |
+| CI/CD | GitHub Actions → DOCR → App Platform | — |
 
 ---
 
 ## Solution Structure
 
+14 projects in an `.slnx` solution file.
+**Legend:** ✅ = has implementation code, 🔧 = scaffolded (project exists but no meaningful source yet)
+
 ```
 Manhandling/
 ├── Code/
 │   ├── Aspire/
-│   │   ├── Manhandling.AppHost/           # Aspire host — wires all services + dependencies
-│   │   └── Manhandling.ServiceDefaults/   # Shared telemetry, health, resilience config
+│   │   ├── Manhandling.AppHost/           ✅ Aspire host — wires PostgreSQL + pgAdmin + services
+│   │   └── Manhandling.ServiceDefaults/   ✅ Shared telemetry, health checks, resilience config
 │   ├── Core/
-│   │   ├── Manhandling.Domain/            # Entities, value objects, domain events, enums
-│   │   ├── Manhandling.Application/       # CQRS commands/queries (MediatR), use cases
-│   │   └── Manhandling.Common/            # Shared contracts and helpers
+│   │   ├── Manhandling.Domain/            ✅ 19 entities, 4 enums, base class, IAuditable
+│   │   ├── Manhandling.Application/       🔧 Will hold commands/queries/use cases (refs Domain)
+│   │   └── Manhandling.Common/            🔧 Empty Contracts/ and Helpers/ folders
 │   ├── Infrastructure/
-│   │   ├── Manhandling.Infrastructure/    # External adapters, provider implementations
-│   │   ├── Manhandling.Data/              # EF Core DbContext, entity configurations
-│   │   └── Manhandling.Migrations/        # EF Core migrations (design-time factory)
+│   │   ├── Manhandling.Infrastructure/    🔧 Will hold external adapters (refs Application + Data)
+│   │   ├── Manhandling.Data/              ✅ EF Core DbContext, 19 entity configurations
+│   │   └── Manhandling.Migrations/        ✅ EF migrations, DatabaseInitializer (seed data)
 │   ├── UI/
-│   │   ├── Manhandling.Api/               # ASP.NET Core Web API (BFF for web + mobile)
-│   │   ├── Manhandling.Web/               # Blazor Web App (volunteer + coordinator UX)
-│   │   └── Manhandling.Mobile/            # .NET MAUI Blazor Hybrid (field volunteer app)
+│   │   ├── Manhandling.Api/               🔧 Startup + migrations only — no endpoints yet
+│   │   ├── Manhandling.Web/               🔧 Default Blazor template pages (Counter, Weather)
+│   │   └── Manhandling.Mobile/            🔧 Default MAUI Blazor template pages
 │   ├── Workers/
-│   │   └── Manhandling.Workers/           # Background: workflow engine, notifications, fulfillment
+│   │   └── Manhandling.Workers/           🔧 Default BackgroundService template (logs every 1s)
 │   └── Features/
-│       ├── Manhandling.Tasks/             # Task framework + built-in task type implementations
-│       └── Manhandling.Rewards/           # Points engine, badge evaluator, fulfillment orchestrator
+│       ├── Manhandling.Tasks/             🔧 Placeholder Class1.cs (refs Domain + Application)
+│       └── Manhandling.Rewards/           🔧 Placeholder Class1.cs (refs Domain + Application)
 ├── Tests/
-│   ├── Manhandling.UnitTests/
-│   ├── Manhandling.IntegrationTests/      # TestContainers for Postgres, Redis, RabbitMQ
-│   └── Manhandling.E2ETests/             # Playwright
+│   ├── Manhandling.UnitTests/             🔧 xUnit project, no test files yet
+│   ├── Manhandling.IntegrationTests/      🔧 xUnit project, no test files yet
+│   └── Manhandling.E2ETests/             🔧 xUnit project, no test files yet
 ├── Docs/
 └── README.md
 ```
@@ -107,9 +118,11 @@ Targets (may span campaigns; chapter-scoped by default, shareable cross-chapter)
 
 ---
 
-## Workflow Engine
+## Workflow Engine *(planned — not yet implemented)*
 
-Playbook progression is managed by a **MassTransit saga** per `(Campaign × Target)`. State is persisted to Postgres. Events flow through RabbitMQ.
+> **Status:** The domain model (Playbook, PlaybookStep, TaskInstance, EngagementRecord) is fully defined. No orchestration logic, sagas, or event-driven processing exists yet. The `Manhandling.Workers` project is a default `BackgroundService` template.
+
+**Planned design:** Playbook progression will be managed per `(Campaign × Target)`. Planned event flow:
 
 ```
 TaskInstanceCreated
@@ -121,34 +134,36 @@ CampaignGoalReached          → triggers RewardProcessingRequested
 RewardProcessingRequested    → points credited, badges evaluated, fulfillment queued
 ```
 
-The saga handles retries, timeouts (task not completed in N days → coordinator alert), and escalation paths without custom orchestration code.
+Implementation approach (MassTransit sagas, in-process orchestrator, or other) is TBD.
 
 ---
 
-## Rewards Engine
+## Rewards Engine *(planned — not yet implemented)*
 
-The **Rewards Worker** listens for `TaskInstanceCompleted` events and:
+> **Status:** The domain model (RewardAccount, FulfillmentOrder, PlaybookStep.PointsValue) is defined. The `Manhandling.Rewards` feature project is scaffolded but contains no logic.
 
-1. Credits points to the volunteer's RewardAccount
-2. Evaluates all badge rules for that volunteer (rules are data-driven, evaluated against the volunteer's full completion history)
-3. If a badge is newly earned, publishes `BadgeAwarded` → triggers notification + profile update
-4. Checks if a fulfillment tier has been newly crossed → volunteer prompted to confirm shipping address
-5. If address confirmed, publishes `FulfillmentOrderRequested` → Fulfillment Worker calls Printful API
+**Planned behavior:** A rewards worker will listen for task completion events and:
 
-Badge rules are stored as configurable expressions (a simple rule DSL or JSON-serialized predicates) so Org Admins can create custom badges without a code deploy.
+1. Credit points to the volunteer's RewardAccount
+2. Evaluate badge rules (data-driven, against the volunteer's full completion history)
+3. Publish badge-awarded notifications
+4. Check fulfillment tier thresholds → prompt for shipping address
+5. Queue fulfillment orders (Printful or swappable provider)
 
 ---
 
 ## Multi-Tenancy & Chapter Isolation
 
-A single centralized deployment serves all organizations and all chapters. Isolation is enforced at two levels:
+> **Status:** The domain model encodes `OrganizationId` and `ChapterId` on all relevant entities. EF global query filters are **not yet configured** — they will need to be added to `ManhandlingDbContext` when the application layer is built.
+
+A single centralized deployment will serve all organizations and all chapters. Isolation is designed at two levels:
 
 | Level | Key | Scope |
 |---|---|---|
 | **Organization** | `OrganizationId` | Hard boundary — orgs never see each other's data |
 | **Chapter** | `ChapterId` | Soft boundary within an org — most queries filter by chapter |
 
-EF Core global query filters enforce `OrganizationId` at the data layer so no query can accidentally cross org boundaries. Chapter-scoped queries add a `ChapterId` filter on top.
+EF Core global query filters will enforce `OrganizationId` at the data layer so no query can accidentally cross org boundaries. Chapter-scoped queries will add a `ChapterId` filter on top.
 
 **Cross-chapter campaigns** are the deliberate exception: an Org Admin creates a campaign that references multiple `ChapterId` values. Task Instances within a cross-chapter campaign are still routed to chapter-local volunteer pools — the cross-chapter layer is coordination, not data-mixing. Reporting aggregates across participating chapters while preserving per-chapter breakdowns.
 
@@ -156,11 +171,13 @@ Volunteer identity and reward accounts are org-wide (keyed by `OrganizationId` +
 
 ---
 
-## Identity & Authentication
+## Identity & Authentication *(planned — domain model defined, no auth wired up)*
+
+> **Status:** The domain model supports identity federation (User, LinkedIdentity, IdentityProviderMapping entities are fully defined). No authentication middleware, OAuth packages, or login flows are implemented yet. See [Discord Identity Provider](DISCORD_IDP.md) for the planned integration design.
 
 ### Primary IdP: Discord OAuth
 
-PauseAI's Discord server is the **primary identity provider**. See [Discord Identity Provider](DISCORD_IDP.md) for the ASP.NET integration details. At login, the platform:
+PauseAI's Discord server is the **planned primary identity provider**. At login, the platform will:
 
 1. Authenticates the user via Discord OAuth (`email` + `guilds` + `guilds.members.read` scopes)
 2. Retrieves the user's guild memberships via the Discord API
@@ -249,20 +266,22 @@ For PauseAI's existing volunteers (currently tracked in Airtable and Discord):
 
 ---
 
-## Provider Abstractions
+## Provider Abstractions *(planned — not yet implemented)*
 
-All external integrations are behind interfaces with a single concrete implementation and a stub for testing:
+> **Status:** No provider interfaces or implementations exist in the codebase yet. The `Manhandling.Infrastructure` project is scaffolded but empty. These interfaces will be defined in the Application layer and implemented in Infrastructure.
+
+**Planned interfaces:**
 
 ```csharp
-IMeetingProvider       // TwilioMeetingProvider (Video rooms)
-IConferenceProvider   // TwilioConferenceProvider (Voice conferences)
-IEmailProvider        // SendGridEmailProvider
-ISmsProvider          // TwilioSmsProvider
-IFulfillmentProvider  // PrintfulFulfillmentProvider
-IStorageProvider      // DigitalOceanSpacesProvider
+IMeetingProvider       // Video rooms (Twilio planned)
+IConferenceProvider   // Voice conferences (Twilio planned)
+IEmailProvider        // Transactional email (SendGrid planned)
+ISmsProvider          // SMS notifications (Twilio planned)
+IFulfillmentProvider  // Swag fulfillment (Printful planned)
+IStorageProvider      // File/artifact storage (S3-compatible planned)
 ```
 
-Swapping providers is a dependency injection configuration change, not a code change.
+Each will have a concrete implementation and a stub for testing. Swapping providers will be a DI configuration change, not a code change.
 
 ---
 
@@ -273,22 +292,18 @@ Swapping providers is a dependency injection configuration change, not a code ch
 ```bash
 # Prerequisites: Docker Desktop, .NET 10 SDK
 dotnet run --project Code/Aspire/Manhandling.AppHost
-# Aspire dashboard:  https://localhost:15888
-# Web app:           https://localhost:5001
-# pgAdmin:           http://localhost:5050
-# RabbitMQ console:  http://localhost:15672
+# Opens the Aspire dashboard — use it to find URLs for:
+#   - Web app, API, pgAdmin (ports are dynamically assigned by Aspire)
 ```
 
-### Production (DigitalOcean)
+### Production *(not yet configured)*
+
+**Planned target:** DigitalOcean App Platform + Managed Databases.
 
 | Component | DO Service |
 |---|---|
 | Web + API | App Platform (containerized) |
 | Workers | App Platform (separate component) |
 | PostgreSQL | Managed Database |
-| Redis | Managed Redis |
-| RabbitMQ | Droplet or CloudAMQP SaaS |
 | Container images | DigitalOcean Container Registry |
-| File storage | Spaces (S3-compatible) |
 | Secrets | App Platform environment secrets |
-

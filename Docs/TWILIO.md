@@ -1,8 +1,10 @@
 # Twilio Integration
 
+> ⚠️ **Design document — not yet implemented.** No Twilio NuGet packages are installed, and no provider interfaces or implementations exist in the codebase. This document describes the planned integration approach.
+
 > Twilio Programmable Video · Twilio Programmable Voice · Access Tokens · Webhooks
 
-Manhandling uses **Twilio** as the primary real-time communication provider. Two Twilio products are involved:
+Manhandling will use **Twilio** as the primary real-time communication provider. Two Twilio products are planned:
 
 | Product | Use Case | Manhandling Feature |
 |---|---|---|

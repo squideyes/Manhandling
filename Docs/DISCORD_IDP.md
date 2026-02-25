@@ -1,5 +1,7 @@
 # Using Discord as an Identity Provider in ASP.NET / Blazor
 
+> ⚠️ **Design document — not yet implemented.** No OAuth packages are installed, and no authentication middleware is configured in any project. This document describes the planned integration approach. The domain model (User, LinkedIdentity, IdentityProviderMapping) is defined and ready for this integration.
+
 ## 1. Create a Discord Application
 
 Go to the [Discord Developer Portal](https://discord.com/developers/applications), create a new application, then under **OAuth2**:
